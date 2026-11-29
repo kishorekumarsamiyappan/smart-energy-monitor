@@ -19,13 +19,14 @@
 #include "sensors.h"
 #include "watchdog.h"
 #include "wifi_manager.h"
+#include "zmpt101b.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 static const char *TAG = "SEM_MAIN";
-#define SEM_FIRMWARE_VERSION "1.3.2"
+#define SEM_FIRMWARE_VERSION "1.3.3"
 
 // ESP32-S3 Internal 12-bit ADC1 Pins (GPIO 4 = ZMPT101B, GPIO 5 = SCT-013-000)
 #define PIN_ADC_MOSI -1
@@ -178,6 +179,12 @@ static void measurement_task(void *arg) {
   calibration_params_t cal;
   calibration_load(&cal);
 
+  zmpt101b_t zmpt_dev;
+  zmpt101b_init(&zmpt_dev, (uint16_t)cal.nominal_frequency_hz,
+                scaling.zmpt101b_v_per_adc_volt);
+  ESP_LOGI(TAG, "ZMPT101B voltage library ready (GPIO 4, freq=%uHz, sensitivity=%.2f)",
+           (unsigned)zmpt_dev.frequency_hz, zmpt_dev.sensitivity);
+
   uint32_t seq = 0;
   int64_t last_publish_us = esp_timer_get_time();
   int64_t last_energy_us = last_publish_us;
@@ -192,16 +199,11 @@ static void measurement_task(void *arg) {
   while (1) {
     size_t collected = 0;
     size_t invalid_count = 0;
-    double v_raw_sum = 0.0;
-    double v_raw_sq_sum = 0.0;
 
     for (size_t i = 0; i < WINDOW_SAMPLES; i++) {
       int64_t t_sample_start = esp_timer_get_time();
       ads131m02_sample_t sample;
       if (ads131m02_read_sample(&sample, 20) == ESP_OK && sample.valid) {
-        double v_raw = (double)sample.ch0_raw;
-        v_raw_sum += v_raw;
-        v_raw_sq_sum += v_raw * v_raw;
         s_v_buf[collected] = sensors_adc_to_mains_voltage(
             sample.ch0_volts, scaling.zmpt101b_v_per_adc_volt,
             cal.voltage_cal_factor);
@@ -243,21 +245,22 @@ static void measurement_task(void *arg) {
       continue;
     }
 
-    // Exact ZMPT101B raw ADC RMS noise gate (NOISE_THRESHOLD = 45.0 counts)
-    double v_mean = v_raw_sum / (double)collected;
-    double v_var = (v_raw_sq_sum / (double)collected) - (v_mean * v_mean);
-    if (v_var < 0.0) v_var = 0.0;
-    double adc_v_rms_counts = sqrt(v_var);
-
     calibration_load(&cal);
     power_metrics_t m =
         power_calc_compute(s_v_buf, s_i_buf, collected, SAMPLE_RATE_HZ,
                            cal.phase_correction_deg, cal.nominal_frequency_hz);
 
-    if (adc_v_rms_counts <= (double)VOLT_NOISE_THRESHOLD_COUNTS) {
-      m.voltage_rms = 0.0f;
+    // Voltage measurement using ZMPT101B library (zeroPoint + per-cycle RMS, no change to current path)
+    sem_watchdog_feed();
+    zmpt101b_set_sensitivity(&zmpt_dev,
+                             scaling.zmpt101b_v_per_adc_volt * cal.voltage_cal_factor);
+    double adc_v_rms_counts = 0.0;
+    m.voltage_rms = zmpt101b_get_rms_voltage(&zmpt_dev, 5, &adc_v_rms_counts);
+    sem_watchdog_feed();
+    if (m.voltage_rms <= 0.0f) {
       m.frequency_hz = 0.0f;
     }
+    m.valid = sensors_check_plausible(m.voltage_rms, m.current_rms);
 
     // Exact SCT-013-000 5-sample median + 0.15A cutoff + 0.25 EMA smoothing
     if (m.valid && isfinite(m.current_rms) && m.current_rms >= 0.0f && m.current_rms <= 100.0f) {

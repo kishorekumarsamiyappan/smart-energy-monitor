@@ -35,6 +35,7 @@ typedef struct {
 
 esp_err_t ads131m02_init(const ads131m02_config_t *cfg);
 esp_err_t ads131m02_read_sample(ads131m02_sample_t *out_sample, uint32_t timeout_ms);
+esp_err_t ads131m02_read_voltage_raw(int *out_raw);
 bool ads131m02_is_spi_healthy(void);
 bool ads131m02_is_drdy_healthy(void);
 
