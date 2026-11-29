@@ -556,13 +556,22 @@ export class SupabaseStore implements WorkerStore {
     }
   }
 
-  async markEmailVerified(email: string): Promise<UserProfile | null> {
+  async markEmailVerified(email: string, fullName?: string): Promise<UserProfile | null> {
     const emailNorm = email.trim().toLowerCase();
     const rows = await this.rest<Array<Record<string, unknown>>>(
       `users?email=eq.${encodeURIComponent(emailNorm)}`,
       { method: 'PATCH', body: JSON.stringify({ email_verified: true }) },
     );
-    return rows[0] ? this.mapUser(rows[0]) : null;
+    if (rows[0]) return this.mapUser(rows[0]);
+    const created = await this.upsertGoogleUser({
+      email: emailNorm,
+      fullName: fullName?.trim() || emailNorm.split('@')[0],
+    });
+    await this.rest(`users?id=eq.${encodeURIComponent(created.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ email_verified: true }),
+    });
+    return created;
   }
 
   private mapInternalDevice(d: Record<string, unknown>, st?: Record<string, unknown>): InternalDevice {
@@ -880,7 +889,7 @@ export class SupabaseStore implements WorkerStore {
         powerFactor: input.powerFactor,
         frequencyHz: input.frequencyHz,
         energyKwh: effectiveKwh,
-        deviceTimestamp: new Date(input.deviceTimestamp).toISOString(),
+        deviceTimestamp: normalizedIso,
         ingestedAt: new Date().toISOString(),
         wifiRssiDbm: input.wifiRssiDbm ?? null,
         isValid: true,
@@ -2021,12 +2030,18 @@ export class MemoryWorkerStore implements WorkerStore {
     return pub;
   }
 
-  async markEmailVerified(email: string): Promise<UserProfile | null> {
-    const found = this.users.find((x) => x.email === email.trim().toLowerCase());
-    if (!found) return null;
-    found.updatedAt = new Date().toISOString();
-    const { passwordHash: _p, ...pub } = found;
-    return pub;
+  async markEmailVerified(email: string, fullName?: string): Promise<UserProfile | null> {
+    const emailNorm = email.trim().toLowerCase();
+    const found = this.users.find((x) => x.email === emailNorm);
+    if (found) {
+      found.updatedAt = new Date().toISOString();
+      const { passwordHash: _p, ...pub } = found;
+      return pub;
+    }
+    return this.upsertGoogleUser({
+      email: emailNorm,
+      fullName: fullName?.trim() || emailNorm.split('@')[0],
+    });
   }
 
   async listDevices(userId: string, role: UserRole) {

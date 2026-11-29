@@ -26,14 +26,21 @@ export default function GoogleAuthCallbackPage() {
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const queryParams = new URLSearchParams(window.location.search);
     const errParam = hashParams.get('error') || queryParams.get('error');
+    const errDesc = hashParams.get('error_description') || queryParams.get('error_description');
     const accessToken = hashParams.get('access_token');
 
     if (errParam) {
       if (errParam === 'google_not_configured') {
         setConfigGuide(true);
         setError('Google OAuth provider is not enabled in Supabase Dashboard yet.');
+      } else if (errParam === 'server_error') {
+        setConfigGuide(true);
+        setError(
+          `Google OAuth failed (${errDesc ? decodeURIComponent(errDesc) : 'server_error'}). Verify Google Client Secret in Supabase -> Sign In / Providers -> Google matches Google Cloud Console.`,
+        );
       } else {
-        setError(decodeURIComponent(errParam));
+        const msg = errDesc ? `${decodeURIComponent(errParam)}: ${decodeURIComponent(errDesc)}` : decodeURIComponent(errParam);
+        setError(msg);
       }
       setLoading(false);
       return;

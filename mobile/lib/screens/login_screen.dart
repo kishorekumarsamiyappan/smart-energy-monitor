@@ -54,15 +54,22 @@ class _LoginScreenState extends State<LoginScreen> {
     if (uri.scheme != 'sem' || uri.host != 'auth-callback') return;
     final fragParams = Uri.splitQueryString(uri.fragment);
     final errParam = fragParams['error'] ?? uri.queryParameters['error'];
+    final errDesc = fragParams['error_description'] ?? uri.queryParameters['error_description'];
     final accessToken = fragParams['access_token'];
 
     if (!mounted) return;
     if (errParam != null && errParam.isNotEmpty) {
       setState(() {
         _loading = false;
-        _error = errParam == 'google_not_configured'
-            ? 'Enable Google Provider in Supabase Dashboard -> Authentication -> Providers and allow redirect https://smart-energy-monitor-api.smart-energy-monitor.workers.dev/api/auth/google/callback**.'
-            : errParam;
+        if (errParam == 'google_not_configured') {
+          _error =
+              'Enable Google Provider in Supabase Dashboard -> Authentication -> Sign In / Providers and allow redirect https://smart-energy-monitor-api.smart-energy-monitor.workers.dev/api/auth/google/callback**.';
+        } else if (errParam == 'server_error') {
+          _error =
+              'Google OAuth failed (${errDesc ?? errParam}). Check Supabase -> Sign In / Providers -> Google (verify Client Secret has no spaces and Google Console redirect URI is https://bkbpibkqlkwtyxnjwqcd.supabase.co/auth/v1/callback).';
+        } else {
+          _error = errDesc != null && errDesc.isNotEmpty ? '$errParam: $errDesc' : errParam;
+        }
       });
       return;
     }

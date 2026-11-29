@@ -22,7 +22,7 @@ static esp_mqtt_client_handle_t s_client = NULL;
 static bool s_connected = false;
 static sem_mqtt_state_cb_t s_on_state = NULL;
 static char s_dev_id[64] = "SEM_ESP32S3_01";
-static char s_fw_ver[32] = "1.3.1";
+static char s_fw_ver[32] = "1.3.2";
 static int s_interval_sec = 10;
 
 void sem_mqtt_format_ist_iso8601(char *buf, size_t len) {
@@ -184,6 +184,9 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t event_i
                 }
             }
             break;
+        case MQTT_EVENT_PUBLISHED:
+            ESP_LOGI(TAG, "EMQX broker PUBACK received (msg_id=%d)", ev->msg_id);
+            break;
         case MQTT_EVENT_DATA:
             handle_incoming_message(ev->topic, ev->topic_len, ev->data, ev->data_len);
             break;
@@ -227,6 +230,8 @@ void sem_mqtt_start(const sem_mqtt_config_t *cfg) {
         .network.reconnect_timeout_ms = 5000,
     };
 
+    ESP_LOGI(TAG, "Connecting MQTTS uri=%s client_id=%s user=%s",
+             cfg->broker_uri, s_dev_id, cfg->mqtt_user ? cfg->mqtt_user : "");
     s_client = esp_mqtt_client_init(&mcfg);
     esp_mqtt_client_register_event(s_client, MQTT_EVENT_ANY, mqtt_event_handler, NULL);
     esp_mqtt_client_start(s_client);
@@ -268,6 +273,12 @@ bool sem_mqtt_publish_telemetry(
         wifi_rssi, (unsigned long)seq, buffered ? "true" : "false", ts
     );
     int msg_id = esp_mqtt_client_publish(s_client, topic, payload, 0, 1, 0);
+    if (msg_id >= 0) {
+        ESP_LOGI(TAG, "MQTT TX %s seq=%lu msg_id=%d V=%.2fV I=%.3fA P=%.2fW kWh=%.4f",
+                 topic, (unsigned long)seq, msg_id, v_rms, i_rms, active_p, energy_kwh);
+    } else {
+        ESP_LOGW(TAG, "MQTT publish failed (%s seq=%lu msg_id=%d)", topic, (unsigned long)seq, msg_id);
+    }
     return msg_id >= 0;
 }
 

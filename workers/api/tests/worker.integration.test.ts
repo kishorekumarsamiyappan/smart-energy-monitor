@@ -345,6 +345,35 @@ test('Cloudflare Worker API: Auth, EMQX Webhook Ingestion, EMQX REST Commands, F
     const remHistory = (await remHistoryRes.json()) as { points: Array<unknown>; daily: Array<unknown> };
     assert.equal(remHistory.points.length, 1); // Only recent point left in raw telemetry
     assert.equal(remHistory.daily.length, 2);  // Both IST days kept permanently in energy_daily!
+
+    // EMQX Cloud Webhook batch array + ms ts fallback works cleanly
+    const batchHook = await app.request(
+      '/api/webhooks/emqx',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-emqx-webhook-secret': TEST_ENV.EMQX_WEBHOOK_SECRET },
+        body: JSON.stringify([
+          {
+            topic: 'energy/DEV001/telemetry',
+            ts: Date.now(),
+            payload: {
+              voltage_rms: 230.5,
+              current_rms: 2.0,
+              active_power: 450.0,
+              apparent_power: 461.0,
+              power_factor: 0.976,
+              frequency: 50.0,
+              energy_kwh: 150.5,
+            },
+          },
+        ]),
+      },
+      TEST_ENV,
+    );
+    assert.equal(batchHook.status, 200);
+    const batchJson = (await batchHook.json()) as { batch: boolean; processed: number };
+    assert.equal(batchJson.batch, true);
+    assert.equal(batchJson.processed, 1);
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -464,6 +493,32 @@ test('Google OAuth token verification captures profile picture, name, email and 
     assert.equal(cbRes.status, 200);
     const cbHtml = await cbRes.text();
     assert.ok(!cbHtml.includes('evil.attacker.example'));
+
+    // Email OTP sign-in works seamlessly even for an email not pre-registered via password form
+    const otpSendRes = await app.request(
+      '/api/auth/otp/send',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'new.otp.user@example.com' }),
+      },
+      TEST_ENV,
+    );
+    assert.equal(otpSendRes.status, 200);
+    const otpSendJson = (await otpSendRes.json()) as { otpToken: string; previewOtp: string };
+    const otpVerifyRes = await app.request(
+      '/api/auth/otp/verify',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'new.otp.user@example.com', code: otpSendJson.previewOtp, otpToken: otpSendJson.otpToken }),
+      },
+      TEST_ENV,
+    );
+    assert.equal(otpVerifyRes.status, 200);
+    const otpVerifyJson = (await otpVerifyRes.json()) as { token: string; user: { email: string } };
+    assert.equal(otpVerifyJson.user.email, 'new.otp.user@example.com');
+    assert.ok(otpVerifyJson.token.length > 20);
   } finally {
     globalThis.fetch = origFetch;
   }

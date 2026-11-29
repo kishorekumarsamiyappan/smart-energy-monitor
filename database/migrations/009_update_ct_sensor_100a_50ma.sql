@@ -4,6 +4,6 @@ ALTER TABLE calibration_records
 
 UPDATE calibration_records
 SET current_sensor_model = 'SCT-013-000 (100A/50mA + 22Ω Burden)'
-WHERE current_sensor_model ILIKE '%30A%'
+WHERE current_sensor_model ILIKE '%100A%'
    OR current_sensor_model ILIKE '%1V%'
    OR current_sensor_model ILIKE '%built-in burden%';

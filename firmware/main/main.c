@@ -25,7 +25,7 @@
 #include <time.h>
 
 static const char *TAG = "SEM_MAIN";
-#define SEM_FIRMWARE_VERSION "1.3.1"
+#define SEM_FIRMWARE_VERSION "1.3.2"
 
 // ESP32-S3 Internal 12-bit ADC1 Pins (GPIO 4 = ZMPT101B, GPIO 5 = SCT-013-000)
 #define PIN_ADC_MOSI -1
@@ -89,10 +89,17 @@ static void on_mqtt_state(bool connected, bool auth_failed) {
 }
 
 static void start_or_reload_mqtt_from_nvs(bool force_restart) {
-  pstore_load_mqtt_creds(s_device_id, sizeof(s_device_id), s_mqtt_user,
-                         sizeof(s_mqtt_user), s_mqtt_pass, sizeof(s_mqtt_pass));
-  if (strlen(s_mqtt_user) > 0 && strlen(s_mqtt_pass) > 0 &&
-      (force_restart || !s_mqtt_started)) {
+  bool loaded = pstore_load_mqtt_creds(s_device_id, sizeof(s_device_id), s_mqtt_user,
+                                       sizeof(s_mqtt_user), s_mqtt_pass, sizeof(s_mqtt_pass));
+  if (!loaded || strlen(s_mqtt_user) == 0 || strlen(s_mqtt_pass) == 0) {
+    ESP_LOGW(TAG, "MQTT NOT started for %s: username/password not saved in NVS yet", s_device_id);
+    if (wifi_mgr_is_connected()) {
+      ble_prov_set_status("MQTT_CREDS_MISSING");
+    }
+    return;
+  }
+  if (force_restart || !s_mqtt_started) {
+    ESP_LOGI(TAG, "Starting/reloading MQTTS client for device=%s user=%s", s_device_id, s_mqtt_user);
     sem_mqtt_config_t mcfg = {
         .broker_uri = DEFAULT_BROKER_URI,
         .ca_cert_pem = strlen(DEFAULT_CA_PEM) > 0 ? DEFAULT_CA_PEM : NULL,
@@ -118,9 +125,17 @@ static void on_wifi_state(bool got_ip, bool conn_failed) {
   }
 }
 
-static void on_ble_provisioned(void) {
+static void ble_reprovision_task(void *arg) {
+  (void)arg;
+  // Allow NimBLE GATT write ACK to finish cleanly before resetting Wi-Fi/MQTT
+  vTaskDelay(pdMS_TO_TICKS(200));
   s_mqtt_started = false;
   wifi_mgr_reconnect_with_nvs();
+  vTaskDelete(NULL);
+}
+
+static void on_ble_provisioned(void) {
+  xTaskCreate(ble_reprovision_task, "ble_reprov", 4096, NULL, 5, NULL);
 }
 
 static bool drain_offline_sample_cb(const offline_sample_t *s) {
@@ -290,16 +305,20 @@ static void measurement_task(void *arg) {
       // usage
       led_ind_on_power_sample(m.active_power_w, dt_sec);
     } else {
+      ESP_LOGW(TAG, "Implausible reading discarded: V=%.2fV (adc_v_rms=%.1f) I=%.3fA",
+               m.voltage_rms, adc_v_rms_counts, m.current_rms);
       sem_watchdog_log_error("MEAS",
                              "Implausible electrical metrics discarded");
     }
 
     int interval_s = sem_mqtt_get_interval_sec();
-    if ((now_us - last_publish_us) >= (int64_t)interval_s * 1000000LL) {
+    bool mqtt_up = sem_mqtt_is_connected();
+    bool immediate_first = (seq == 0 && mqtt_up);
+    if (immediate_first || (now_us - last_publish_us) >= (int64_t)interval_s * 1000000LL) {
       last_publish_us = now_us;
       if (m.valid) {
         seq++;
-        if (sem_mqtt_is_connected()) {
+        if (mqtt_up) {
           // Drain up to 25 buffered historical records when network returns
           if (offline_buffer_get_count() > 0) {
             int drained = offline_buffer_drain(drain_offline_sample_cb, 25);

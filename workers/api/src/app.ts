@@ -21,7 +21,7 @@ import { Context, Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z, ZodError } from 'zod';
 import { sha256Hex, signJwt, timingSafeEqualStr, verifyJwt } from './crypto';
-import { parseEmqxWebhookBody, publishToEmqxRestApi } from './emqx';
+import { getEmqxClientStatus, parseEmqxWebhookEvents, publishToEmqxRestApi } from './emqx';
 import { buildLightweightPdf } from './pdf';
 import { WorkerHttpError, WorkerStore } from './store';
 import { AuthUser, WorkerEnv } from './types';
@@ -98,101 +98,127 @@ export function createWorkerApp(getStore: (env: WorkerEnv) => WorkerStore) {
       return c.json({ error: 'Unauthorized EMQX webhook secret', code: 'UNAUTHORIZED_WEBHOOK' }, 401);
     }
 
-    const body = (await c.req.json()) as Record<string, unknown>;
-    const parsedHook = parseEmqxWebhookBody(body);
-    if (!parsedHook.ok) {
-      return c.json({ error: parsedHook.error, code: 'INVALID_WEBHOOK_TOPIC' }, parsedHook.status);
-    }
+    const rawBody = (await c.req.json()) as unknown;
+    const events = parseEmqxWebhookEvents(rawBody);
+    const results: Array<Record<string, unknown>> = [];
 
-    const { deviceCode, channel, payload } = parsedHook.event;
-
-    if (channel === 'telemetry') {
-      const schemaRes = mqttTelemetryPayloadSchema.safeParse(payload);
-      if (!schemaRes.success) {
-        return c.json({ error: 'Invalid telemetry payload', issues: schemaRes.error.errors }, 400);
-      }
-      const metricsCheck = validateTelemetryValues({
-        voltageRms: schemaRes.data.voltage_rms,
-        currentRms: schemaRes.data.current_rms,
-        activePowerW: schemaRes.data.active_power,
-        apparentPowerVa: schemaRes.data.apparent_power,
-        powerFactor: schemaRes.data.power_factor,
-        frequencyHz: schemaRes.data.frequency,
-        energyKwh: schemaRes.data.energy_kwh,
-      });
-      if (!metricsCheck.valid) {
-        return c.json({ accepted: false, error: metricsCheck.reasons.join('; ') }, 422);
+    for (const parsedHook of events) {
+      if (!parsedHook.ok) {
+        if (!Array.isArray(rawBody)) {
+          return c.json({ error: parsedHook.error, code: 'INVALID_WEBHOOK_TOPIC' }, parsedHook.status);
+        }
+        results.push({ accepted: false, error: parsedHook.error });
+        continue;
       }
 
-      const ingestRes = await store.ingestTelemetry({
-        deviceId: deviceCode,
-        voltageRms: schemaRes.data.voltage_rms,
-        currentRms: schemaRes.data.current_rms,
-        activePowerW: schemaRes.data.active_power,
-        apparentPowerVa: schemaRes.data.apparent_power,
-        powerFactor: schemaRes.data.power_factor,
-        frequencyHz: schemaRes.data.frequency,
-        energyKwh: schemaRes.data.energy_kwh,
-        deviceTimestamp: schemaRes.data.timestamp,
-        wifiRssiDbm: schemaRes.data.wifi_rssi,
-        seq: schemaRes.data.seq,
-        buffered: schemaRes.data.buffered,
-      });
+      const { deviceCode, channel, payload } = parsedHook.event;
 
-      if (ingestRes.inserted && !ingestRes.isHistoricalBackfill && !schemaRes.data.buffered) {
-        await store.evaluateAlerts(ingestRes.point, ingestRes.deviceUuid, ingestRes.ownerUserId);
+      if (channel === 'telemetry') {
+        const schemaRes = mqttTelemetryPayloadSchema.safeParse(payload);
+        if (!schemaRes.success) {
+          if (!Array.isArray(rawBody)) {
+            return c.json({ error: 'Invalid telemetry payload', issues: schemaRes.error.errors }, 400);
+          }
+          results.push({ accepted: false, deviceCode, error: 'Invalid telemetry payload' });
+          continue;
+        }
+        const metricsCheck = validateTelemetryValues({
+          voltageRms: schemaRes.data.voltage_rms,
+          currentRms: schemaRes.data.current_rms,
+          activePowerW: schemaRes.data.active_power,
+          apparentPowerVa: schemaRes.data.apparent_power,
+          powerFactor: schemaRes.data.power_factor,
+          frequencyHz: schemaRes.data.frequency,
+          energyKwh: schemaRes.data.energy_kwh,
+        });
+        if (!metricsCheck.valid) {
+          if (!Array.isArray(rawBody)) {
+            return c.json({ accepted: false, error: metricsCheck.reasons.join('; ') }, 422);
+          }
+          results.push({ accepted: false, deviceCode, error: metricsCheck.reasons.join('; ') });
+          continue;
+        }
+
+        const ingestRes = await store.ingestTelemetry({
+          deviceId: deviceCode,
+          voltageRms: schemaRes.data.voltage_rms,
+          currentRms: schemaRes.data.current_rms,
+          activePowerW: schemaRes.data.active_power,
+          apparentPowerVa: schemaRes.data.apparent_power,
+          powerFactor: schemaRes.data.power_factor,
+          frequencyHz: schemaRes.data.frequency,
+          energyKwh: schemaRes.data.energy_kwh,
+          deviceTimestamp: schemaRes.data.timestamp,
+          wifiRssiDbm: schemaRes.data.wifi_rssi,
+          seq: schemaRes.data.seq,
+          buffered: schemaRes.data.buffered,
+        });
+
+        if (ingestRes.inserted && !ingestRes.isHistoricalBackfill && !schemaRes.data.buffered) {
+          await store.evaluateAlerts(ingestRes.point, ingestRes.deviceUuid, ingestRes.ownerUserId);
+        }
+
+        const singleRes = {
+          accepted: ingestRes.inserted,
+          isHistoricalBackfill: ingestRes.isHistoricalBackfill,
+          lifetimeKwh: ingestRes.lifetimeKwh,
+        };
+        if (!Array.isArray(rawBody)) return c.json(singleRes);
+        results.push(singleRes);
+        continue;
       }
 
-      return c.json({
-        accepted: ingestRes.inserted,
-        isHistoricalBackfill: ingestRes.isHistoricalBackfill,
-        lifetimeKwh: ingestRes.lifetimeKwh,
-      });
-    }
+      if (channel === 'status') {
+        const st = String(payload.status ?? '').toLowerCase();
+        if (st === 'offline') {
+          await store.markDeviceOffline(deviceCode, String(payload.reason ?? 'MQTT_LWT'));
+          await store.createDeviceAlert(
+            deviceCode,
+            'device_offline',
+            45,
+            `Device ${deviceCode} went offline / possible power cut (~30s MQTT LWT).`,
+            'critical',
+          );
+        }
+        const relays = Array.isArray(payload.relays)
+          ? payload.relays
+              .filter((r): r is { ch?: number; channel_index?: number; state: boolean } => Boolean(r && typeof r === 'object'))
+              .map((r) => ({ ch: Number(r.ch ?? r.channel_index), state: Boolean(r.state) }))
+              .filter((r) => Number.isFinite(r.ch))
+          : undefined;
 
-    if (channel === 'status') {
-      const st = String(payload.status ?? '').toLowerCase();
-      if (st === 'offline') {
-        await store.markDeviceOffline(deviceCode, String(payload.reason ?? 'MQTT_LWT'));
+        await store.updateDeviceStatusFromMqtt(deviceCode, {
+          offlineBufferedCount: typeof payload.offline_buffered_count === 'number' ? payload.offline_buffered_count : undefined,
+          version: typeof payload.version === 'string' ? payload.version : undefined,
+          otaStatus: typeof payload.ota_status === 'string' ? (payload.ota_status as OtaJobStatus) : undefined,
+          otaProgress: typeof payload.ota_progress === 'number' ? payload.ota_progress : undefined,
+          otaJobId: typeof payload.ota_job_id === 'string' ? payload.ota_job_id : undefined,
+          otaError: typeof payload.ota_error === 'string' ? payload.ota_error : undefined,
+          relays,
+        });
+        if (!Array.isArray(rawBody)) return c.json({ ok: true });
+        results.push({ ok: true, deviceCode, channel });
+        continue;
+      }
+
+      if (channel === 'alerts') {
         await store.createDeviceAlert(
           deviceCode,
-          'device_offline',
-          45,
-          `Device ${deviceCode} went offline / possible power cut (~30s MQTT LWT).`,
+          'sensor_failure',
+          Number(payload.observed ?? 0),
+          String(payload.message ?? 'ESP32 hardware alert'),
           'critical',
         );
+        if (!Array.isArray(rawBody)) return c.json({ ok: true });
+        results.push({ ok: true, deviceCode, channel });
+        continue;
       }
-      const relays = Array.isArray(payload.relays)
-        ? payload.relays
-            .filter((r): r is { ch?: number; channel_index?: number; state: boolean } => Boolean(r && typeof r === 'object'))
-            .map((r) => ({ ch: Number(r.ch ?? r.channel_index), state: Boolean(r.state) }))
-            .filter((r) => Number.isFinite(r.ch))
-        : undefined;
 
-      await store.updateDeviceStatusFromMqtt(deviceCode, {
-        offlineBufferedCount: typeof payload.offline_buffered_count === 'number' ? payload.offline_buffered_count : undefined,
-        version: typeof payload.version === 'string' ? payload.version : undefined,
-        otaStatus: typeof payload.ota_status === 'string' ? (payload.ota_status as OtaJobStatus) : undefined,
-        otaProgress: typeof payload.ota_progress === 'number' ? payload.ota_progress : undefined,
-        otaJobId: typeof payload.ota_job_id === 'string' ? payload.ota_job_id : undefined,
-        otaError: typeof payload.ota_error === 'string' ? payload.ota_error : undefined,
-        relays,
-      });
-      return c.json({ ok: true });
+      if (!Array.isArray(rawBody)) return c.json({ ok: true });
+      results.push({ ok: true });
     }
 
-    if (channel === 'alerts') {
-      await store.createDeviceAlert(
-        deviceCode,
-        'sensor_failure',
-        Number(payload.observed ?? 0),
-        String(payload.message ?? 'ESP32 hardware alert'),
-        'critical',
-      );
-      return c.json({ ok: true });
-    }
-
-    return c.json({ ok: true });
+    return c.json({ batch: true, processed: results.length, results });
   });
 
   // --- Auth Middleware ---
@@ -364,9 +390,13 @@ export function createWorkerApp(getStore: (env: WorkerEnv) => WorkerStore) {
   var target = ${JSON.stringify(rawTarget)};
   var hash = window.location.hash || '';
   var q = new URLSearchParams(window.location.search);
-  var err = q.get('error') || q.get('error_description');
-  if (!hash && err) {
-    hash = '#error=' + encodeURIComponent(err);
+  var err = q.get('error');
+  var errDesc = q.get('error_description');
+  if (!hash && (err || errDesc)) {
+    var parts = [];
+    if (err) parts.push('error=' + encodeURIComponent(err));
+    if (errDesc) parts.push('error_description=' + encodeURIComponent(errDesc));
+    hash = '#' + parts.join('&');
   }
   window.location.replace(target + hash);
 })();
@@ -630,6 +660,19 @@ export function createWorkerApp(getStore: (env: WorkerEnv) => WorkerStore) {
     const dev = await store.resolveAuthorizedDevice(p(c, 'id'), c.get('user').id, c.get('user').role);
     const [latest, sensorConfig] = await Promise.all([store.getLatestTelemetry(dev.uuid), store.getSensorConfig(dev.uuid, dev.deviceId)]);
     return c.json({ latest, sensorConfig });
+  });
+
+  app.get('/api/devices/:id/emqx-status', requireAuth, async (c) => {
+    const store = getStore(c.env);
+    const dev = await store.resolveAuthorizedDevice(p(c, 'id'), c.get('user').id, c.get('user').role);
+    const [emqx, latest] = await Promise.all([getEmqxClientStatus(c.env, dev.deviceId), store.getLatestTelemetry(dev.uuid)]);
+    return c.json({
+      deviceId: dev.deviceId,
+      emqx,
+      hasTelemetry: Boolean(latest),
+      lastSeenAt: dev.lastSeenAt,
+      webhookEndpoint: `${new URL(c.req.url).origin}/api/webhooks/emqx`,
+    });
   });
 
   app.get('/api/devices/:id/telemetry', requireAuth, async (c) => {

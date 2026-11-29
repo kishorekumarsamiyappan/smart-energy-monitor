@@ -179,6 +179,12 @@ class BleProvisioningService {
         if (statusText.contains('WIFI_FAIL')) {
           throw StateError('ESP32-S3 failed to join Wi-Fi. Check the Wi-Fi password and ensure it is 2.4 GHz.');
         }
+        if (statusText.contains('MQTT_CREDS_MISSING')) {
+          throw StateError(
+            'ESP32-S3 joined Wi-Fi, but MQTT Username/Password is missing on ESP32. '
+            'Expand "EMQX MQTT Credentials" below and enter your EMQX username & password.',
+          );
+        }
         if (statusText.contains('AUTH_FAIL')) {
           throw StateError(
             'ESP32-S3 joined Wi-Fi, but EMQX rejected the MQTT username/password or ACL. '
