@@ -390,8 +390,6 @@ void app_main(void) {
   wifi_mgr_init_and_connect();
   ble_prov_start(s_device_id, on_ble_provisioned);
 
-  start_or_reload_mqtt_from_nvs(false);
-
   // Confirm OTA image valid now that NVS, sensors, relays, and network stack
   // initialized cleanly
   fota_manager_confirm_boot_image();
