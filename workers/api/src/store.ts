@@ -790,11 +790,15 @@ export class SupabaseStore implements WorkerStore {
       });
       row = ins[0];
     }
+    const normalizedMode: StatusLedMode =
+      row.status_led_mode === 'disabled' ? 'disabled' : 'single_gpio';
+    const rawSingle = Number(row.status_single_led_gpio ?? 15);
+    const normalizedSingle = rawSingle === 2 && row.status_led_mode === 'inbuilt_rgb' ? 15 : rawSingle;
     return {
       deviceId: deviceCode,
-      statusLedMode: (row.status_led_mode as StatusLedMode) ?? 'inbuilt_rgb',
-      statusRgbGpio: Number(row.status_rgb_gpio ?? 48),
-      statusSingleLedGpio: Number(row.status_single_led_gpio ?? 2),
+      statusLedMode: normalizedMode,
+      statusRgbGpio: normalizedSingle,
+      statusSingleLedGpio: normalizedSingle,
       pulseLedEnabled: row.pulse_led_enabled !== false,
       pulseLedGpio: Number(row.pulse_led_gpio ?? 21),
       pulseImpPerKwh: Number(row.pulse_imp_per_kwh ?? 1600),
@@ -2107,9 +2111,9 @@ export class MemoryWorkerStore implements WorkerStore {
     });
     this.ioConfigs.set(uuid, {
       deviceId: code,
-      statusLedMode: 'inbuilt_rgb',
-      statusRgbGpio: 48,
-      statusSingleLedGpio: 2,
+      statusLedMode: 'single_gpio',
+      statusRgbGpio: 15,
+      statusSingleLedGpio: 15,
       pulseLedEnabled: true,
       pulseLedGpio: 21,
       pulseImpPerKwh: 1600,

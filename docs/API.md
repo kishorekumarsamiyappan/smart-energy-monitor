@@ -14,7 +14,7 @@ Machine-readable OpenAPI 3.1 spec: `backend/src/docs/openapi.json` (also served 
 - `GET /api/devices`, `POST /api/devices` (returns one-time MQTT credentials), `GET /api/devices/:id`, `PATCH /api/devices/:id`, `DELETE /api/devices/:id`
 - `GET /api/devices/:id/latest`, `GET /api/devices/:id/telemetry`, `GET /api/devices/:id/history`
 - `GET /api/devices/:id/energy`, `GET /api/devices/:id/energy/daily`, `GET /api/devices/:id/energy/monthly`
-- `GET /api/devices/:id/io-config`, `PATCH /api/devices/:id/io-config` (Status LED `inbuilt_rgb` / `single_gpio` / `disabled`, External Consumption Pulse LED GPIO + imp/kWh, Offline Buffer toggle)
+- `GET /api/devices/:id/io-config`, `PATCH /api/devices/:id/io-config` (Status LED `single_gpio` on GPIO 15 / `disabled`, External Consumption Pulse LED GPIO + imp/kWh, Offline Buffer toggle)
 - `GET /api/devices/:id/relays`, `POST /api/devices/:id/relays`, `PATCH /api/devices/:id/relays/:relayId`, `DELETE /api/devices/:id/relays/:relayId`
 - `POST /api/devices/:id/relays/:relayId/schedules`, `PATCH /api/devices/:id/relays/:relayId/schedules/:scheduleId`, `DELETE /api/devices/:id/relays/:relayId/schedules/:scheduleId`
 - `GET /api/devices/:id/firmware`, `POST /api/devices/:id/ota` (Dispatches `ota_update` command over MQTT from GitHub Releases)

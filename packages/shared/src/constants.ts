@@ -44,7 +44,7 @@ export function normalizeCurrentSensorModel(raw?: unknown): string {
 
 export const HARDWARE_SPEC = {
   controller: 'ESP32-S3 DevKit',
-  voltageSensor: 'ZMPT101B (GPIO 4, Cal 311.5)',
+  voltageSensor: 'ZMPT101B (GPIO 4, 50Hz, Cal 500.0)',
   currentSensor: 'SCT-013-000 100A/50mA (GPIO 5, 22Ω Burden, Cal 23.202)',
   adc: 'ESP32-S3 Internal 12-bit ADC1 (5 kSPS)',
   phaseSystem: 'Single-phase AC',

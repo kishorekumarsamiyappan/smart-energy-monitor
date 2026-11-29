@@ -100,7 +100,7 @@ export const billingCalculateRequestSchema = z.object({
   additionalChargesInr: z.number().finite().min(0).default(0),
 });
 
-export const RESERVED_ESP32_GPIOS = new Set([4, 5, 19, 20, 26, 27, 28, 29, 30, 31, 32, 48]);
+export const RESERVED_ESP32_GPIOS = new Set([4, 5, 15, 19, 20, 26, 27, 28, 29, 30, 31, 32]);
 
 export const createRelaySchema = z.object({
   name: z.string().trim().min(2).max(60),
@@ -132,7 +132,10 @@ export const relayScheduleSchema = z.object({
 });
 
 export const deviceIoConfigSchema = z.object({
-  statusLedMode: z.enum(['inbuilt_rgb', 'single_gpio', 'disabled']).optional(),
+  statusLedMode: z
+    .enum(['inbuilt_rgb', 'single_gpio', 'disabled'])
+    .transform((mode) => (mode === 'inbuilt_rgb' ? 'single_gpio' : mode))
+    .optional(),
   statusRgbGpio: z.number().int().min(1).max(48).optional(),
   statusSingleLedGpio: z.number().int().min(1).max(48).optional(),
   pulseLedEnabled: z.boolean().optional(),

@@ -84,5 +84,11 @@ esp_err_t ads131m02_read_voltage_raw(int *out_raw) {
     return adc_oneshot_read(s_adc_handle, SEM_ADC_VOLT_CH, out_raw);
 }
 
+esp_err_t ads131m02_read_current_raw(int *out_raw) {
+    if (!out_raw) return ESP_ERR_INVALID_ARG;
+    if (!s_adc_handle || !s_adc_ok) return ESP_ERR_INVALID_STATE;
+    return adc_oneshot_read(s_adc_handle, SEM_ADC_CURR_CH, out_raw);
+}
+
 bool ads131m02_is_spi_healthy(void) { return s_adc_ok; }
 bool ads131m02_is_drdy_healthy(void) { return s_adc_ok; }

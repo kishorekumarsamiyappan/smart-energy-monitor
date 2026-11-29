@@ -13,7 +13,7 @@
 1. **Never connect raw unconditioned AC waveforms to an ESP32 GPIO pin.**
 2. **ESP32-S3 ADC1 Input Limits (`ADC_ATTEN_DB_12`)**: Keep all ADC pin voltages strictly inside `[0 V, 3.3 V]` (centered at mid-rail bias `1.65 V`).
 3. **ZMPT101B Conditioning (GPIO 4 / `ADC1_CH3`)**:
-   - Verify your specific ZMPT101B module's output swing is centered at `VCC/2` (`~1.65 V`) cleanly inside `0–3.3 V`, calibrated against a True-RMS multimeter (`VOLTAGE_CAL = 311.5`).
+   - Verify your specific ZMPT101B module's output swing is centered at `VCC/2` (`~1.65 V`) cleanly inside `0–3.3 V`, using the `ZMPT101B` library (`DEFAULT_SENSITIVITY = 500.0`, 50 Hz, `< 30 V` gated to `0 V`).
 4. **SCT-013-000 100A / 50mA Conditioning (GPIO 5 / `ADC1_CH4`)**:
    - The `100 A / 50 mA` model (2000:1 turns ratio) outputs secondary current proportional to line current (`50 mArms` at `100 Arms`).
    - Connect an external **22 Ω precision burden resistor** across the CT jack terminals (`0–50 mArms × 22 Ω = 0–1.1 Vrms`, or `±1.55 Vpeak` max), AC-coupled / biased at `1.65 V` (`10 kΩ / 10 kΩ` divider + `10 µF` bypass capacitor) into GPIO 5 (`CALIBRATION = 23.202` bench-calibrated with clamp meter).
@@ -24,20 +24,15 @@
 - Install a **high-rupturing-capacity (HRC) ceramic fuse (e.g. 500 mA – 1 A, 250 V AC)** and **MOV surge arrestor (275 Vrms / 300 Vrms)** on the Line feed to the voltage sense & power supply.
 - Enclose the completed assembly in a flame-retardant UL94-V0 insulated enclosure before panel mounting.
 
-## 4. Default ESP32-S3 ↔ ADS131M02 Pinout (`firmware/main/main.c`)
+## 4. Default ESP32-S3 Internal ADC1 & I/O Pinout (`firmware/main/main.c`)
 | Signal | ESP32-S3 GPIO | Notes |
 |---|---|---|
-| `MOSI` | GPIO 11 | SPI2 Master Out |
-| `MISO` | GPIO 13 | SPI2 Master In |
-| `SCLK` | GPIO 12 | SPI2 Clock (4 MHz) |
-| `CS`   | GPIO 10 | Active-Low Chip Select |
-| `DRDY` | GPIO 9  | Falling-edge Data Ready ISR |
-| `SYNC/RESET` | GPIO 14 | Active-Low Hardware Reset |
-| `Relay CH1` (Confirmed) | GPIO 4 | Opto-isolated relay / SSR / contactor driver (never replaces MCB/RCCB) |
-| `Relays CH2–CH8` (Optional) | GPIO 5, 6, 7, 15, 16, 17, 18, 38–42 | User-expandable non-reserved GPIOs for offline RTC scheduled loads |
+| `ZMPT101B AC Voltage` | GPIO 4 (`ADC1_CH3`) | `ZMPT101B` library (`50 Hz`, sensitivity `500.0`, `< 30 V -> 0 V`) |
+| `SCT-013-000 AC Current` | GPIO 5 (`ADC1_CH4`) | `100 A / 50 mA + 22 Ω burden`, `EmonLib` (`1480` samples, `ICAL = 23.202`, `0.15 A` cutoff) |
+| `Status LED` (Single GPIO) | GPIO 15 | 200ms × 3 = Reconnect/BLE; 150ms / 15s = Online; Fast/Double-blink = Offline |
 | `Consumption Pulse LED` | GPIO 21 | External LED blinking proportionally to active energy (`1600 imp/kWh` default) |
-| `Inbuilt Status RGB LED` | GPIO 48 | WS2812 addressable RGB status indicator (RMT mode) |
-| `Single Status LED` | GPIO 2 | Optional external single-color status LED (selectable in Device Settings) |
+| `Relays CH1–CH8` (Optional) | GPIO 1, 2, 16, 17, 18, 38–42 | User-expandable non-reserved GPIOs (excludes `4, 5, 15, 19, 20, 26–32`) |
+| `BOOT / Re-provision Button` | GPIO 0 | Long-press to re-enter BLE provisioning |
 
 ## 5. Offline Persistence, LED Codes & GitHub FOTA Partitioning
 - **SPIFFS Offline Buffer (`offline_log`, `0xCF000` bytes)**: Stores NDJSON telemetry snapshots when Wi-Fi/MQTT is unavailable and drains oldest-first (`"buffered": true`) upon reconnect without disturbing monotonic kWh counters.

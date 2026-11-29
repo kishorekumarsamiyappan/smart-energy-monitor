@@ -21,7 +21,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const SUGGESTED_SAFE_GPIOS = [1, 2, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42];
+const SUGGESTED_SAFE_GPIOS = [1, 2, 16, 17, 18, 21, 38, 39, 40, 41, 42];
 
 export default function DeviceRelaysPage() {
   const params = useParams<{ deviceId: string }>();
@@ -43,7 +43,7 @@ export default function DeviceRelaysPage() {
   const relays = device ? relaysByDevice[device.deviceId] ?? [] : [];
 
   const [newRelayName, setNewRelayName] = useState('');
-  const [newRelayGpio, setNewRelayGpio] = useState('15');
+  const [newRelayGpio, setNewRelayGpio] = useState('16');
   const [newRelayActiveHigh, setNewRelayActiveHigh] = useState(true);
   const [newRelayFailSafe, setNewRelayFailSafe] = useState(false);
 

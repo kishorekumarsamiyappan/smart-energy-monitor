@@ -33,7 +33,7 @@ test('MQTT Broker Integration: Telemetry ingestion, buffered backfill, FOTA/Rela
   });
   await relayService.addRelay(createdDev.id, createdDev.deviceId, {
     name: 'Test CH1',
-    gpioPin: 15,
+    gpioPin: 16,
     activeHigh: true,
     failSafeState: false,
   });

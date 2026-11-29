@@ -234,24 +234,30 @@ test('End-to-End Backend API: Auth, Multi-Device Ownership, Telemetry, Manual Re
   assert.equal(adminStatus.status, 200);
   assert.equal(adminStatus.body.counts.devices, 1);
 
-  // 8. Optional Relays (0 by default -> Add CH1 on safe GPIO 15 + Offline Schedule) & LED IO Config
+  // 8. Optional Relays (0 by default -> Add CH1 on safe GPIO 16 + Offline Schedule) & LED IO Config
   const relaysRes = await request(app)
     .get('/api/devices/DEVICE001/relays')
     .set('Authorization', `Bearer ${tokenA}`);
   assert.equal(relaysRes.status, 200);
   assert.equal(relaysRes.body.relays.length, 0);
 
-  // Reserved Voltage/Current ADC GPIO 4 & 5 must be rejected
+  // Reserved Voltage/Current ADC GPIO 4 & 5 and Status LED GPIO 15 must be rejected
   const badGpio = await request(app)
     .post('/api/devices/DEVICE001/relays')
     .set('Authorization', `Bearer ${tokenA}`)
     .send({ name: 'Bad Pin', gpioPin: 4 });
   assert.equal(badGpio.status, 400);
 
+  const badLedGpio = await request(app)
+    .post('/api/devices/DEVICE001/relays')
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({ name: 'Status LED Pin', gpioPin: 15 });
+  assert.equal(badLedGpio.status, 400);
+
   const addRelay = await request(app)
     .post('/api/devices/DEVICE001/relays')
     .set('Authorization', `Bearer ${tokenA}`)
-    .send({ name: 'Garden Pump Relay', gpioPin: 15, activeHigh: true, failSafeState: false });
+    .send({ name: 'Garden Pump Relay', gpioPin: 16, activeHigh: true, failSafeState: false });
   assert.equal(addRelay.status, 201);
   assert.equal(addRelay.body.relay.channelIndex, 1);
 
@@ -270,7 +276,7 @@ test('End-to-End Backend API: Auth, Multi-Device Ownership, Telemetry, Manual Re
   const ioPatch = await request(app)
     .patch('/api/devices/DEVICE001/io-config')
     .set('Authorization', `Bearer ${tokenA}`)
-    .send({ statusLedMode: 'single_gpio', statusSingleLedGpio: 2, pulseLedEnabled: true, pulseLedGpio: 21 });
+    .send({ statusLedMode: 'single_gpio', statusSingleLedGpio: 15, pulseLedEnabled: true, pulseLedGpio: 21 });
   assert.equal(ioPatch.status, 200);
   assert.equal(ioPatch.body.ioConfig.statusLedMode, 'single_gpio');
 

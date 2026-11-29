@@ -8,12 +8,12 @@ extern "C" {
 
 /**
  * Hardware Analog Front-End Scaling:
- * - Voltage: ZMPT101B AC voltage sensor module into ESP32-S3 GPIO 4 (ADC1_CH3)
- * - Current: SCT-013-000 (100 A / 50 mA) current-output CT with external 22 Ohm burden resistor + bias on GPIO 5 (ADC1_CH4)
+ * - Voltage: ZMPT101B library (GPIO 4 / ADC1_CH3, DEFAULT_SENSITIVITY = 500.0)
+ * - Current: SCT-013-000 (100 A / 50 mA) + 22 Ohm external burden via EmonLib (GPIO 5 / ADC1_CH4, ICAL = 23.202)
  */
 typedef struct {
-    float zmpt101b_v_per_adc_volt; // Bench-calibrated mains V / ADC V (311.5)
-    float sct013_amps_per_volt;    // Bench-calibrated A / ADC V for SCT-013-000 (100A/50mA + 22 Ohm burden = 23.202)
+    float zmpt101b_v_per_adc_volt; // ZMPT101B sensitivity (500.0 default)
+    float sct013_amps_per_volt;    // EmonLib ICAL for SCT-013-000 (23.202)
 } sensor_scaling_t;
 
 void sensors_get_default_scaling(sensor_scaling_t *out);

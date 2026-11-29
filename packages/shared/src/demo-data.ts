@@ -276,9 +276,9 @@ export function generateDemoAlerts(now: Date = new Date()): AlertEvent[] {
 export const DEMO_IO_CONFIG: Record<string, DeviceIoConfig> = {
   'DEMO-SEM-001': {
     deviceId: 'DEMO-SEM-001',
-    statusLedMode: 'inbuilt_rgb',
-    statusRgbGpio: 48,
-    statusSingleLedGpio: 2,
+    statusLedMode: 'single_gpio',
+    statusRgbGpio: 15,
+    statusSingleLedGpio: 15,
     pulseLedEnabled: true,
     pulseLedGpio: 21,
     pulseImpPerKwh: 1600,
@@ -288,8 +288,8 @@ export const DEMO_IO_CONFIG: Record<string, DeviceIoConfig> = {
   'DEMO-SEM-002': {
     deviceId: 'DEMO-SEM-002',
     statusLedMode: 'single_gpio',
-    statusRgbGpio: 48,
-    statusSingleLedGpio: 2,
+    statusRgbGpio: 15,
+    statusSingleLedGpio: 15,
     pulseLedEnabled: true,
     pulseLedGpio: 21,
     pulseImpPerKwh: 1600,
@@ -307,7 +307,7 @@ export function createDemoRelays(): Record<string, DeviceRelay[]> {
         deviceId: 'DEMO-SEM-001',
         channelIndex: 1,
         name: 'Confirmed Relay 1 (Water Heater)',
-        gpioPin: 15,
+        gpioPin: 17,
         activeHigh: true,
         currentState: false,
         failSafeState: false,

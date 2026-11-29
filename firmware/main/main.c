@@ -12,6 +12,7 @@
 #include "freertos/task.h"
 #include "led_indicator.h"
 #include "mqtt_client_app.h"
+#include "emon_current.h"
 #include "offline_buffer.h"
 #include "persistent_storage.h"
 #include "power_calc.h"
@@ -26,9 +27,9 @@
 #include <time.h>
 
 static const char *TAG = "SEM_MAIN";
-#define SEM_FIRMWARE_VERSION "1.3.3"
+#define SEM_FIRMWARE_VERSION "1.3.4"
 
-// ESP32-S3 Internal 12-bit ADC1 Pins (GPIO 4 = ZMPT101B, GPIO 5 = SCT-013-000)
+// ESP32-S3 Internal 12-bit ADC1 Pins (GPIO 4 = ZMPT101B, GPIO 5 = SCT-013-000, GPIO 15 = Status LED)
 #define PIN_ADC_MOSI -1
 #define PIN_ADC_MISO -1
 #define PIN_ADC_SCLK -1
@@ -37,14 +38,13 @@ static const char *TAG = "SEM_MAIN";
 #define PIN_ADC_RESET -1
 #define PIN_PROV_BTN 0
 
-// Synchronized 5 kHz ADC sampling matching calibrated ZMPT101B / SCT-013 code (2000 samples * 200 us = 400 ms / 20 cycles @ 50Hz)
-#define SAMPLE_DELAY_US 200
-#define SAMPLE_RATE_HZ 5000.0f
-#define WINDOW_SAMPLES 2000
-#define VOLT_NOISE_THRESHOLD_COUNTS 45.0f
+// Sensor sampling & filtering matching calibrated Blynk reference
+#define EMON_SAMPLES 1480
 #define CURR_FILTER_SIZE 5
 #define CURR_ZERO_THRESHOLD_A 0.15f
+#define CURR_MAX_AMPS 100.0f
 #define CURR_SMOOTHING_ALPHA 0.25f
+#define VOLTAGE_LOOP_CYCLES 2
 
 // EMQX Cloud Serverless TLS Root CA (DigiCert Global Root G2 - valid until 2038)
 static const char *DEFAULT_CA_PEM =
@@ -77,9 +77,6 @@ static char s_device_id[64] = "SEM_ESP32S3_01";
 static char s_mqtt_user[64] = "";
 static char s_mqtt_pass[64] = "";
 static bool s_mqtt_started = false;
-
-static float s_v_buf[WINDOW_SAMPLES];
-static float s_i_buf[WINDOW_SAMPLES];
 
 static void on_mqtt_state(bool connected, bool auth_failed) {
   if (connected) {
@@ -181,9 +178,13 @@ static void measurement_task(void *arg) {
 
   zmpt101b_t zmpt_dev;
   zmpt101b_init(&zmpt_dev, (uint16_t)cal.nominal_frequency_hz,
-                scaling.zmpt101b_v_per_adc_volt);
-  ESP_LOGI(TAG, "ZMPT101B voltage library ready (GPIO 4, freq=%uHz, sensitivity=%.2f)",
-           (unsigned)zmpt_dev.frequency_hz, zmpt_dev.sensitivity);
+                scaling.zmpt101b_v_per_adc_volt * cal.voltage_cal_factor);
+  emon_current_t emon_dev;
+  emon_current_init(&emon_dev,
+                    (double)scaling.sct013_amps_per_volt * (double)cal.current_cal_factor);
+  ESP_LOGI(TAG,
+           "Sensors ready (ZMPT101B GPIO4 sens=%.1f Vzero=%.0fV | EmonLib GPIO5 ICAL=%.3f)",
+           zmpt_dev.sensitivity, (double)ZMPT101B_V_ZERO_BELOW, emon_dev.ical);
 
   uint32_t seq = 0;
   int64_t last_publish_us = esp_timer_get_time();
@@ -194,79 +195,59 @@ static void measurement_task(void *arg) {
   int i_med_count = 0;
   float filtered_current = 0.0f;
   bool filter_started = false;
-  int startup_skip = 0;
+  int startup_count = 0;
 
   while (1) {
-    size_t collected = 0;
-    size_t invalid_count = 0;
-
-    for (size_t i = 0; i < WINDOW_SAMPLES; i++) {
-      int64_t t_sample_start = esp_timer_get_time();
-      ads131m02_sample_t sample;
-      if (ads131m02_read_sample(&sample, 20) == ESP_OK && sample.valid) {
-        s_v_buf[collected] = sensors_adc_to_mains_voltage(
-            sample.ch0_volts, scaling.zmpt101b_v_per_adc_volt,
-            cal.voltage_cal_factor);
-        s_i_buf[collected] = sensors_adc_to_mains_current(
-            sample.ch1_volts, scaling.sct013_amps_per_volt,
-            cal.current_cal_factor);
-        collected++;
-      } else {
-        invalid_count++;
-      }
-      if ((i & 0xFF) == 0) {
-        sem_watchdog_feed();
-      }
-      int64_t elapsed = esp_timer_get_time() - t_sample_start;
-      if (elapsed < SAMPLE_DELAY_US) {
-        esp_rom_delay_us((uint32_t)(SAMPLE_DELAY_US - elapsed));
-      }
-    }
-
     // Autonomous local RTC relay scheduling continues every loop even when
     // offline
     relay_ctrl_tick_offline_schedules();
 
-    if (collected < WINDOW_SAMPLES / 2) {
-      sem_watchdog_log_error(
-          "ADC", "Insufficient valid ADC1 samples in measurement window");
+    if (!ads131m02_is_spi_healthy()) {
+      sem_watchdog_log_error("ADC", "ESP32-S3 ADC1 driver not ready");
       led_ind_set_visual_state(LED_DEV_STATE_FAULT);
-      sem_mqtt_publish_alert(s_device_id, "sensor_failure",
-                             (float)invalid_count, "ESP32-S3 ADC read fault");
+      sem_mqtt_publish_alert(s_device_id, "sensor_failure", 0.0f,
+                             "ESP32-S3 ADC1 read fault");
+      sem_watchdog_feed();
       vTaskDelay(pdMS_TO_TICKS(500));
       continue;
     }
 
-    // Discard initial ADC settling windows matching startup settling logic
-    if (startup_skip < 2) {
-      startup_skip++;
-      sem_watchdog_feed();
-      vTaskDelay(pdMS_TO_TICKS(50));
+    calibration_load(&cal);
+    zmpt101b_set_sensitivity(&zmpt_dev,
+                             scaling.zmpt101b_v_per_adc_volt * cal.voltage_cal_factor);
+    emon_current_set_cal(&emon_dev,
+                         (double)scaling.sct013_amps_per_volt * (double)cal.current_cal_factor);
+
+    // Voltage measurement: ZMPT101B library (GPIO 4, 2 AC cycles, < 30V -> 0V)
+    sem_watchdog_feed();
+    double adc_v_rms_counts = 0.0;
+    float measured_v =
+        zmpt101b_get_rms_voltage(&zmpt_dev, VOLTAGE_LOOP_CYCLES, &adc_v_rms_counts);
+    if (!isfinite(measured_v) || measured_v < ZMPT101B_V_ZERO_BELOW) {
+      measured_v = 0.0f;
+    }
+
+    // Current measurement: EmonLib::calcIrms(1480) on GPIO 5
+    sem_watchdog_feed();
+    double raw_irms = emon_calc_irms(&emon_dev, EMON_SAMPLES);
+    sem_watchdog_feed();
+
+    // Ignore initial EmonLib DC-offset settling readings
+    if (startup_count < 3) {
+      startup_count++;
+      vTaskDelay(pdMS_TO_TICKS(20));
       continue;
     }
 
-    calibration_load(&cal);
-    power_metrics_t m =
-        power_calc_compute(s_v_buf, s_i_buf, collected, SAMPLE_RATE_HZ,
-                           cal.phase_correction_deg, cal.nominal_frequency_hz);
-
-    // Voltage measurement using ZMPT101B library (zeroPoint + per-cycle RMS, no change to current path)
-    sem_watchdog_feed();
-    zmpt101b_set_sensitivity(&zmpt_dev,
-                             scaling.zmpt101b_v_per_adc_volt * cal.voltage_cal_factor);
-    double adc_v_rms_counts = 0.0;
-    m.voltage_rms = zmpt101b_get_rms_voltage(&zmpt_dev, 5, &adc_v_rms_counts);
-    sem_watchdog_feed();
-    if (m.voltage_rms <= 0.0f) {
-      m.frequency_hz = 0.0f;
-    }
-    m.valid = sensors_check_plausible(m.voltage_rms, m.current_rms);
-
-    // Exact SCT-013-000 5-sample median + 0.15A cutoff + 0.25 EMA smoothing
-    if (m.valid && isfinite(m.current_rms) && m.current_rms >= 0.0f && m.current_rms <= 100.0f) {
-      i_med_ring[i_med_idx] = m.current_rms;
+    if (isfinite(raw_irms) && raw_irms >= 0.0 && raw_irms <= (double)CURR_MAX_AMPS) {
+      i_med_ring[i_med_idx] = (float)raw_irms;
       i_med_idx = (i_med_idx + 1) % CURR_FILTER_SIZE;
       if (i_med_count < CURR_FILTER_SIZE) i_med_count++;
+
+      if (i_med_count < CURR_FILTER_SIZE) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        continue;
+      }
 
       float median_i = median_of_window(i_med_ring, i_med_count);
       if (median_i < CURR_ZERO_THRESHOLD_A) {
@@ -279,23 +260,16 @@ static void measurement_task(void *arg) {
         filtered_current = (CURR_SMOOTHING_ALPHA * median_i) +
                            ((1.0f - CURR_SMOOTHING_ALPHA) * filtered_current);
       }
-      if (median_i == 0.0f && filtered_current < 0.05f) {
-        filtered_current = 0.0f;
-      }
-      m.current_rms = filtered_current;
     }
 
-    if (m.voltage_rms <= 0.0f || m.current_rms <= 0.0f) {
-      m.apparent_power_va = 0.0f;
-      m.active_power_w = 0.0f;
-      m.power_factor = 0.0f;
-    } else {
-      m.apparent_power_va = m.voltage_rms * m.current_rms;
-      if (fabsf(m.active_power_w) > m.apparent_power_va) {
-        m.active_power_w = (m.active_power_w >= 0.0f ? 1.0f : -1.0f) * m.apparent_power_va;
-      }
-      m.power_factor = m.apparent_power_va > 1.0f ? (m.active_power_w / m.apparent_power_va) : 0.0f;
-    }
+    power_metrics_t m = {0};
+    m.voltage_rms = measured_v;
+    m.current_rms = filtered_current;
+    m.frequency_hz = (m.voltage_rms >= ZMPT101B_V_ZERO_BELOW) ? cal.nominal_frequency_hz : 0.0f;
+    m.active_power_w = m.voltage_rms * m.current_rms;
+    m.apparent_power_va = m.active_power_w;
+    m.power_factor = (m.voltage_rms >= ZMPT101B_V_ZERO_BELOW && m.current_rms > 0.0f) ? 1.0f : 0.0f;
+    m.valid = sensors_check_plausible(m.voltage_rms, m.current_rms);
 
     int64_t now_us = esp_timer_get_time();
     double dt_sec = (double)(now_us - last_energy_us) / 1000000.0;
@@ -355,7 +329,7 @@ static void measurement_task(void *arg) {
       }
     }
     sem_watchdog_feed();
-    vTaskDelay(pdMS_TO_TICKS(100));
+    vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
 

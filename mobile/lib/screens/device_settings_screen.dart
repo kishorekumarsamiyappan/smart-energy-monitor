@@ -274,11 +274,13 @@ class DeviceSettingsScreen extends StatelessWidget {
     DeviceIoConfigModel? ioCfg,
     DeviceModel dev,
   ) {
-    var ledMode = ioCfg?.statusLedMode ?? 'inbuilt_rgb';
+    var ledMode = (ioCfg?.statusLedMode == 'disabled') ? 'disabled' : 'single_gpio';
     var pulseEnabled = ioCfg?.pulseLedEnabled ?? true;
     var offlineBuf = ioCfg?.offlineBufferEnabled ?? true;
-    final rgbCtrl = TextEditingController(text: '${ioCfg?.statusRgbGpio ?? 48}');
-    final singleCtrl = TextEditingController(text: '${ioCfg?.statusSingleLedGpio ?? 2}');
+    final defaultSingle = (ioCfg?.statusLedMode == 'inbuilt_rgb' && ioCfg?.statusSingleLedGpio == 2)
+        ? 15
+        : (ioCfg?.statusSingleLedGpio ?? 15);
+    final singleCtrl = TextEditingController(text: '$defaultSingle');
     final pulseCtrl = TextEditingController(text: '${ioCfg?.pulseLedGpio ?? 21}');
     final impCtrl = TextEditingController(text: '${ioCfg?.pulseImpPerKwh ?? 1600}');
 
@@ -300,10 +302,13 @@ class DeviceSettingsScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: ledMode,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Device Status LED Mode'),
                   items: const [
-                    DropdownMenuItem(value: 'inbuilt_rgb', child: Text('Inbuilt RGB LED (WS2812)')),
-                    DropdownMenuItem(value: 'single_gpio', child: Text('Single Monochrome GPIO LED')),
+                    DropdownMenuItem(
+                      value: 'single_gpio',
+                      child: Text('Single GPIO LED (GPIO 15)', overflow: TextOverflow.ellipsis),
+                    ),
                     DropdownMenuItem(value: 'disabled', child: Text('Disabled')),
                   ],
                   onChanged: (v) {
@@ -311,24 +316,15 @@ class DeviceSettingsScreen extends StatelessWidget {
                   },
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: rgbCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'RGB GPIO'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: singleCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Single LED GPIO'),
-                      ),
-                    ),
-                  ],
+                TextField(
+                  controller: singleCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Status LED GPIO (Default 15)'),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Patterns: 200ms x 3 = Reconnect/BLE • 150ms / 15s = Online • Fast/Double-Blink = Offline',
+                  style: TextStyle(fontSize: 11.5),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -369,8 +365,7 @@ class DeviceSettingsScreen extends StatelessWidget {
                       await state.updateIoConfig(
                         deviceId,
                         statusLedMode: ledMode,
-                        statusRgbGpio: int.tryParse(rgbCtrl.text.trim()) ?? 48,
-                        statusSingleLedGpio: int.tryParse(singleCtrl.text.trim()) ?? 2,
+                        statusSingleLedGpio: int.tryParse(singleCtrl.text.trim()) ?? 15,
                         pulseLedEnabled: pulseEnabled,
                         pulseLedGpio: int.tryParse(pulseCtrl.text.trim()) ?? 21,
                         pulseImpPerKwh: int.tryParse(impCtrl.text.trim()) ?? 1600,

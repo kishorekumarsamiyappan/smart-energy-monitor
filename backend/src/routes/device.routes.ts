@@ -212,7 +212,6 @@ export function createDeviceRouter(
         mqttPublisher(dev.device_id, {
           led_config: {
             status_mode: ioConfig.statusLedMode,
-            rgb_gpio: ioConfig.statusRgbGpio,
             single_gpio: ioConfig.statusSingleLedGpio,
             pulse_enabled: ioConfig.pulseLedEnabled,
             pulse_gpio: ioConfig.pulseLedGpio,

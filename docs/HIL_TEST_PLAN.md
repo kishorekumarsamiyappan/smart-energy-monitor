@@ -15,7 +15,7 @@
 
 ## 3. Reliability, Persistence & MQTT Fault Injection
 1. **NVS Lifetime kWh Persistence**: Accumulate ≥ 0.05 kWh, issue `flush_energy` command or disconnect 5 V power abruptly; reboot and verify `energy_kwh` restores monotonically without resetting.
-2. **Wi-Fi / EMQX Disconnect & Offline SPIFFS Spool**: Disable AP for 3 minutes under load, verify Status LED shifts to Amber (`inbuilt_rgb`) or Double-Blink (`single_gpio`), records spool to `/offline/spool.ndjson`, reconnects and backfills `"buffered": true` packets to cloud DB without triggering false counter resets.
+2. **Wi-Fi / EMQX Disconnect & Offline SPIFFS Spool**: Disable AP for 3 minutes under load, verify GPIO 15 Status LED shifts to Offline pattern (Fast Blink / Double-Blink), records spool to `/offline/spool.ndjson`, reconnects and backfills `"buffered": true` packets to cloud DB without triggering false counter resets.
 3. **Offline Relay CH1–CH2 Scheduling**: Configure an IST schedule 2 minutes ahead, disconnect Wi-Fi completely, wait past `start_time_ist` and `stop_time_ist` on ESP32 RTC, and confirm relay GPIOs toggle autonomously offline.
 4. **Consumption Pulse LED Verification**: Apply calibrated 1000 W load with `1600 imp/kWh`; confirm external GPIO 21 LED blinks ~1 pulse every 2.25 seconds (`1000 W * 2.25s = 0.625 Wh = 1/1600 kWh`).
 5. **GitHub Releases HTTPS FOTA & Rollback**: Publish a signed `.bin` release on GitHub, click **Install / Update Firmware** in Web/Mobile, observe OTA progress on `/status` -> reboot into new `ota_1` partition -> confirm NVS lifetime kWh preserved -> verify bootloader marks image valid (`esp_ota_mark_app_valid_cancel_rollback`).

@@ -342,11 +342,15 @@ export class DeviceService {
       [deviceUuid],
     );
     const r = res.rows[0];
+    const normalizedMode: StatusLedMode =
+      r?.status_led_mode === 'disabled' ? 'disabled' : 'single_gpio';
+    const rawSingle = Number(r?.status_single_led_gpio ?? 15);
+    const normalizedSingle = rawSingle === 2 && r?.status_led_mode === 'inbuilt_rgb' ? 15 : rawSingle;
     return {
       deviceId: deviceCode,
-      statusLedMode: (r?.status_led_mode as StatusLedMode) ?? 'inbuilt_rgb',
-      statusRgbGpio: Number(r?.status_rgb_gpio ?? 48),
-      statusSingleLedGpio: Number(r?.status_single_led_gpio ?? 2),
+      statusLedMode: normalizedMode,
+      statusRgbGpio: normalizedSingle,
+      statusSingleLedGpio: normalizedSingle,
       pulseLedEnabled: r?.pulse_led_enabled !== false,
       pulseLedGpio: Number(r?.pulse_led_gpio ?? 21),
       pulseImpPerKwh: Number(r?.pulse_imp_per_kwh ?? 1600),

@@ -276,7 +276,7 @@ class AlertEventModel {
       );
 }
 
-const Set<int> kReservedEsp32Gpios = {4, 5, 19, 20, 26, 27, 28, 29, 30, 31, 32, 48};
+const Set<int> kReservedEsp32Gpios = {4, 5, 15, 19, 20, 26, 27, 28, 29, 30, 31, 32};
 
 class DeviceIoConfigModel {
   final String deviceId;
@@ -301,17 +301,23 @@ class DeviceIoConfigModel {
     required this.offlineBufferedCount,
   });
 
-  factory DeviceIoConfigModel.fromJson(Map<String, dynamic> json) => DeviceIoConfigModel(
-        deviceId: json['deviceId']?.toString() ?? '',
-        statusLedMode: json['statusLedMode']?.toString() ?? 'inbuilt_rgb',
-        statusRgbGpio: (json['statusRgbGpio'] as num?)?.toInt() ?? 48,
-        statusSingleLedGpio: (json['statusSingleLedGpio'] as num?)?.toInt() ?? 2,
-        pulseLedEnabled: json['pulseLedEnabled'] != false,
-        pulseLedGpio: (json['pulseLedGpio'] as num?)?.toInt() ?? 21,
-        pulseImpPerKwh: (json['pulseImpPerKwh'] as num?)?.toInt() ?? 1000,
-        offlineBufferEnabled: json['offlineBufferEnabled'] != false,
-        offlineBufferedCount: (json['offlineBufferedCount'] as num?)?.toInt() ?? 0,
-      );
+  factory DeviceIoConfigModel.fromJson(Map<String, dynamic> json) {
+    final rawMode = json['statusLedMode']?.toString() ?? 'single_gpio';
+    final normalizedMode = rawMode == 'disabled' ? 'disabled' : 'single_gpio';
+    final rawSingle = (json['statusSingleLedGpio'] as num?)?.toInt() ?? 15;
+    final normalizedSingle = (rawMode == 'inbuilt_rgb' && rawSingle == 2) ? 15 : rawSingle;
+    return DeviceIoConfigModel(
+      deviceId: json['deviceId']?.toString() ?? '',
+      statusLedMode: normalizedMode,
+      statusRgbGpio: normalizedSingle,
+      statusSingleLedGpio: normalizedSingle,
+      pulseLedEnabled: json['pulseLedEnabled'] != false,
+      pulseLedGpio: (json['pulseLedGpio'] as num?)?.toInt() ?? 21,
+      pulseImpPerKwh: (json['pulseImpPerKwh'] as num?)?.toInt() ?? 1600,
+      offlineBufferEnabled: json['offlineBufferEnabled'] != false,
+      offlineBufferedCount: (json['offlineBufferedCount'] as num?)?.toInt() ?? 0,
+    );
+  }
 
   DeviceIoConfigModel copyWith({
     String? statusLedMode,

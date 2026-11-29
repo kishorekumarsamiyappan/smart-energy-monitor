@@ -16,7 +16,7 @@ class RelaysScreen extends StatefulWidget {
 
 class _RelaysScreenState extends State<RelaysScreen> {
   final _nameCtrl = TextEditingController();
-  final _gpioCtrl = TextEditingController(text: '15');
+  final _gpioCtrl = TextEditingController(text: '16');
   bool _activeHigh = true;
   bool _failSafe = false;
 

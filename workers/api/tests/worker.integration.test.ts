@@ -163,6 +163,26 @@ test('Cloudflare Worker API: Auth, EMQX Webhook Ingestion, EMQX REST Commands, F
     assert.equal(liveJson.isHistoricalBackfill, false);
     assert.equal(liveJson.lifetimeKwh, 150.25);
 
+    // EMQX Cloud root-URL webhook fallback (POST / without /api/webhooks/emqx path)
+    const rootHook = await app.request(
+      '/',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-emqx-webhook-secret': TEST_ENV.EMQX_WEBHOOK_SECRET },
+        body: JSON.stringify({
+          topic: 'energy/DEV001/status',
+          clientid: 'DEV001',
+          payload: {
+            device_id: 'DEV001',
+            status: 'online',
+            version: '1.3.4',
+          },
+        }),
+      },
+      TEST_ENV,
+    );
+    assert.equal(rootHook.status, 200);
+
     // Offline buffered historical telemetry (45 days old, buffered=true) -> ingested cleanly without alert or counter reset
     const oldTs = new Date(Date.now() - 45 * 86_400_000).toISOString();
     const offHook = await app.request(
@@ -216,7 +236,7 @@ test('Cloudflare Worker API: Auth, EMQX Webhook Ingestion, EMQX REST Commands, F
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${regJson.token}` },
-        body: JSON.stringify({ name: 'Pump Relay', gpioPin: 15, activeHigh: true, failSafeState: false }),
+        body: JSON.stringify({ name: 'Pump Relay', gpioPin: 16, activeHigh: true, failSafeState: false }),
       },
       TEST_ENV,
     );

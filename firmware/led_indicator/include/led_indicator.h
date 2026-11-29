@@ -8,10 +8,11 @@
 extern "C" {
 #endif
 
+#define SEM_STATUS_LED_DEFAULT_GPIO 15
+
 typedef enum {
-    STATUS_LED_MODE_INBUILT_RGB = 0,
-    STATUS_LED_MODE_SINGLE_GPIO = 1,
-    STATUS_LED_MODE_DISABLED = 2,
+    STATUS_LED_MODE_SINGLE_GPIO = 0,
+    STATUS_LED_MODE_DISABLED = 1,
 } sem_status_led_mode_t;
 
 typedef enum {
@@ -24,8 +25,7 @@ typedef enum {
 
 typedef struct {
     sem_status_led_mode_t status_mode;
-    int status_rgb_gpio;        // Default GPIO 48 on ESP32-S3 DevKit
-    int status_single_gpio;     // Default GPIO 2
+    int status_single_gpio;     // Default GPIO 15 (Status LED)
     bool pulse_enabled;
     int pulse_gpio;             // External consumption indication GPIO (default 21)
     int pulse_imp_per_kwh;      // Default 1600 imp/kWh

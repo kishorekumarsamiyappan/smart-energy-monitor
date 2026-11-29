@@ -56,9 +56,12 @@ export default function DeviceSettingsPage() {
   const [vCal, setVCal] = useState(String(cfg?.voltageCalibrationFactor ?? 1.0));
   const [iCal, setICal] = useState(String(cfg?.currentCalibrationFactor ?? 1.0));
   const [phaseDeg, setPhaseDeg] = useState(String(cfg?.phaseCorrectionDeg ?? 0.0));
-  const [statusLedMode, setStatusLedMode] = useState<StatusLedMode>(ioCfg?.statusLedMode ?? 'inbuilt_rgb');
-  const [statusRgbGpio, setStatusRgbGpio] = useState(String(ioCfg?.statusRgbGpio ?? 48));
-  const [statusSingleLedGpio, setStatusSingleLedGpio] = useState(String(ioCfg?.statusSingleLedGpio ?? 2));
+  const [statusLedMode, setStatusLedMode] = useState<StatusLedMode>(
+    ioCfg?.statusLedMode === 'disabled' ? 'disabled' : 'single_gpio',
+  );
+  const [statusSingleLedGpio, setStatusSingleLedGpio] = useState(
+    String(ioCfg?.statusLedMode === 'inbuilt_rgb' && ioCfg.statusSingleLedGpio === 2 ? 15 : ioCfg?.statusSingleLedGpio ?? 15),
+  );
   const [pulseLedEnabled, setPulseLedEnabled] = useState(ioCfg?.pulseLedEnabled ?? true);
   const [pulseLedGpio, setPulseLedGpio] = useState(String(ioCfg?.pulseLedGpio ?? 21));
   const [pulseImpPerKwh, setPulseImpPerKwh] = useState(String(ioCfg?.pulseImpPerKwh ?? 1000));
@@ -80,9 +83,10 @@ export default function DeviceSettingsPage() {
 
   useEffect(() => {
     if (ioCfg) {
-      setStatusLedMode(ioCfg.statusLedMode);
-      setStatusRgbGpio(String(ioCfg.statusRgbGpio));
-      setStatusSingleLedGpio(String(ioCfg.statusSingleLedGpio));
+      const normalizedMode: StatusLedMode = ioCfg.statusLedMode === 'disabled' ? 'disabled' : 'single_gpio';
+      const normalizedGpio = ioCfg.statusLedMode === 'inbuilt_rgb' && ioCfg.statusSingleLedGpio === 2 ? 15 : ioCfg.statusSingleLedGpio;
+      setStatusLedMode(normalizedMode);
+      setStatusSingleLedGpio(String(normalizedGpio));
       setPulseLedEnabled(ioCfg.pulseLedEnabled);
       setPulseLedGpio(String(ioCfg.pulseLedGpio));
       setPulseImpPerKwh(String(ioCfg.pulseImpPerKwh));
@@ -275,48 +279,29 @@ export default function DeviceSettingsPage() {
                     value={statusLedMode}
                     onChange={(e) => setStatusLedMode(e.target.value as StatusLedMode)}
                   >
-                    <option value="inbuilt_rgb">Inbuilt Addressable RGB LED (WS2812 GPIO {statusRgbGpio})</option>
-                    <option value="single_gpio">Single Monochrome GPIO LED (GPIO {statusSingleLedGpio})</option>
+                    <option value="single_gpio">Single GPIO Status LED (GPIO {statusSingleLedGpio})</option>
                     <option value="disabled">Disabled</option>
                   </select>
                   <div style={{ fontSize: 11.5, color: 'var(--sem-muted)', marginTop: 4 }}>
-                    {statusLedMode === 'inbuilt_rgb'
-                      ? 'RGB Codes: Green = Online, Amber = Offline Buffering, Blue = BLE Setup, Cyan = FOTA Update, Red = Fault.'
-                      : statusLedMode === 'single_gpio'
-                        ? 'Single LED Patterns: Solid = Online, Double Blink = Offline Buffering, Fast Blink = BLE/FOTA.'
-                        : 'Status LED output muted.'}
+                    {statusLedMode === 'single_gpio'
+                      ? 'GPIO 15 Patterns: 200ms x 3 = Reconnect/BLE, 150ms / 15s = Online, Fast/Double-Blink = Offline.'
+                      : 'Status LED output muted.'}
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <div>
-                    <label htmlFor="status-rgb-gpio" style={{ display: 'block', fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
-                      Inbuilt RGB GPIO
-                    </label>
-                    <input
-                      id="status-rgb-gpio"
-                      type="number"
-                      min={1}
-                      max={48}
-                      className="sem-input"
-                      value={statusRgbGpio}
-                      onChange={(e) => setStatusRgbGpio(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="status-single-gpio" style={{ display: 'block', fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
-                      Single Status LED GPIO
-                    </label>
-                    <input
-                      id="status-single-gpio"
-                      type="number"
-                      min={1}
-                      max={48}
-                      className="sem-input"
-                      value={statusSingleLedGpio}
-                      onChange={(e) => setStatusSingleLedGpio(e.target.value)}
-                    />
-                  </div>
+                <div>
+                  <label htmlFor="status-single-gpio" style={{ display: 'block', fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
+                    Status LED GPIO (Default 15)
+                  </label>
+                  <input
+                    id="status-single-gpio"
+                    type="number"
+                    min={1}
+                    max={48}
+                    className="sem-input"
+                    value={statusSingleLedGpio}
+                    onChange={(e) => setStatusSingleLedGpio(e.target.value)}
+                  />
                 </div>
 
                 {/* External Consumption Indication Pulse LED */}
@@ -386,7 +371,6 @@ export default function DeviceSettingsPage() {
                     onClick={async () => {
                       await updateIoConfig(device.deviceId, {
                         statusLedMode,
-                        statusRgbGpio: Number(statusRgbGpio),
                         statusSingleLedGpio: Number(statusSingleLedGpio),
                         pulseLedEnabled,
                         pulseLedGpio: Number(pulseLedGpio),

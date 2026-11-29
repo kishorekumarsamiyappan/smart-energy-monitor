@@ -134,9 +134,9 @@ class AppState extends ChangeNotifier {
       final isSecond = dev.deviceId.endsWith('2');
       _ioConfigByDevice[dev.deviceId] = DeviceIoConfigModel(
         deviceId: dev.deviceId,
-        statusLedMode: isSecond ? 'single_gpio' : 'inbuilt_rgb',
-        statusRgbGpio: 48,
-        statusSingleLedGpio: 2,
+        statusLedMode: 'single_gpio',
+        statusRgbGpio: 15,
+        statusSingleLedGpio: 15,
         pulseLedEnabled: true,
         pulseLedGpio: 21,
         pulseImpPerKwh: 1600,
@@ -149,7 +149,7 @@ class AppState extends ChangeNotifier {
           deviceId: dev.deviceId,
           channelIndex: 1,
           name: isSecond ? 'Confirmed Relay 1 (AC Contactor)' : 'Confirmed Relay 1 (Water Heater)',
-          gpioPin: 4,
+          gpioPin: 17,
           activeHigh: true,
           currentState: isSecond,
           failSafeState: false,
@@ -418,9 +418,9 @@ class AppState extends ChangeNotifier {
       _latestByDevice[cleanId] = pts.last;
       _ioConfigByDevice[cleanId] = DeviceIoConfigModel(
         deviceId: cleanId,
-        statusLedMode: 'inbuilt_rgb',
-        statusRgbGpio: 48,
-        statusSingleLedGpio: 2,
+        statusLedMode: 'single_gpio',
+        statusRgbGpio: 15,
+        statusSingleLedGpio: 15,
         pulseLedEnabled: true,
         pulseLedGpio: 21,
         pulseImpPerKwh: 1600,
@@ -433,7 +433,7 @@ class AppState extends ChangeNotifier {
           deviceId: cleanId,
           channelIndex: 1,
           name: 'Confirmed Relay 1',
-          gpioPin: 4,
+          gpioPin: 17,
           activeHigh: true,
           currentState: false,
           failSafeState: false,
@@ -579,12 +579,12 @@ class AppState extends ChangeNotifier {
       final prev = _ioConfigByDevice[deviceId] ??
           DeviceIoConfigModel(
             deviceId: deviceId,
-            statusLedMode: 'inbuilt_rgb',
-            statusRgbGpio: 48,
-            statusSingleLedGpio: 2,
+            statusLedMode: 'single_gpio',
+            statusRgbGpio: 15,
+            statusSingleLedGpio: 15,
             pulseLedEnabled: true,
             pulseLedGpio: 21,
-            pulseImpPerKwh: 1000,
+            pulseImpPerKwh: 1600,
             offlineBufferEnabled: true,
             offlineBufferedCount: 0,
           );

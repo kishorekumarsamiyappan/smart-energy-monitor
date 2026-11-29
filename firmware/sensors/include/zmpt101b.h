@@ -14,7 +14,8 @@ extern "C" {
 #define ZMPT101B_DEFAULT_SENSITIVITY 500.0f
 #define ZMPT101B_ADC_SCALE 4095.0
 #define ZMPT101B_VREF 3.3
-#define ZMPT101B_DEFAULT_NOISE_ADC 45.0f
+#define ZMPT101B_DEFAULT_NOISE_ADC 0.0f
+#define ZMPT101B_V_ZERO_BELOW 30.0f
 
 typedef struct {
     uint16_t frequency_hz;

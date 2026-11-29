@@ -87,7 +87,7 @@ export function createWorkerApp(getStore: (env: WorkerEnv) => WorkerStore) {
     return c.json({ status: 'ok', endpoint: '/api/webhooks/emqx', expectedMethod: 'POST' });
   });
 
-  app.post('/api/webhooks/emqx', async (c) => {
+  const handleEmqxWebhook = async (c: Context<HonoEnv>) => {
     const store = getStore(c.env);
     const headerSecret =
       c.req.header('x-emqx-webhook-secret') ??
@@ -219,7 +219,11 @@ export function createWorkerApp(getStore: (env: WorkerEnv) => WorkerStore) {
     }
 
     return c.json({ batch: true, processed: results.length, results });
-  });
+  };
+
+  app.post('/', handleEmqxWebhook);
+  app.post('/api/webhooks/emqx', handleEmqxWebhook);
+  app.post('/api/webhooks/emqx/', handleEmqxWebhook);
 
   // --- Auth Middleware ---
   const requireAuth = async (c: Context<HonoEnv>, next: () => Promise<void>) => {
@@ -733,7 +737,6 @@ export function createWorkerApp(getStore: (env: WorkerEnv) => WorkerStore) {
       {
         led_config: {
           status_mode: ioConfig.statusLedMode,
-          rgb_gpio: ioConfig.statusRgbGpio,
           single_gpio: ioConfig.statusSingleLedGpio,
           pulse_enabled: ioConfig.pulseLedEnabled,
           pulse_gpio: ioConfig.pulseLedGpio,

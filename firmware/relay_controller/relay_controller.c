@@ -22,8 +22,8 @@ static SemaphoreHandle_t s_relay_mtx = NULL;
 
 bool relay_ctrl_is_reserved_gpio(int gpio_pin) {
     if (gpio_pin < 1 || gpio_pin > 48) return true;
-    // Reserve GPIO 4 (ZMPT101B ADC), GPIO 5 (SCT-013 ADC), USB (19,20), Flash/PSRAM (26..32), RGB LED (48)
-    static const int RESERVED[] = {4, 5, 19, 20, 26, 27, 28, 29, 30, 31, 32, 48};
+    // Reserve GPIO 4 (ZMPT101B ADC), GPIO 5 (SCT-013 ADC), GPIO 15 (Status LED), USB (19,20), Flash/PSRAM (26..32)
+    static const int RESERVED[] = {4, 5, 15, 19, 20, 26, 27, 28, 29, 30, 31, 32};
     for (size_t i = 0; i < sizeof(RESERVED) / sizeof(RESERVED[0]); i++) {
         if (gpio_pin == RESERVED[i]) return true;
     }

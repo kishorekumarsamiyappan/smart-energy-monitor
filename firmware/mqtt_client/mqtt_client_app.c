@@ -22,7 +22,7 @@ static esp_mqtt_client_handle_t s_client = NULL;
 static bool s_connected = false;
 static sem_mqtt_state_cb_t s_on_state = NULL;
 static char s_dev_id[64] = "SEM_ESP32S3_01";
-static char s_fw_ver[32] = "1.3.3";
+static char s_fw_ver[32] = "1.3.4";
 static int s_interval_sec = 10;
 
 void sem_mqtt_format_ist_iso8601(char *buf, size_t len) {

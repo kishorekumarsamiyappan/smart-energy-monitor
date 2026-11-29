@@ -72,18 +72,23 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Open I/O Configuration bottom sheet and switch from Inbuilt RGB to Single LED + Save
+    // Open I/O Configuration bottom sheet and verify Single GPIO 15 Status LED + Save
     await tester.tap(find.text('I/O Configuration'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Inbuilt RGB LED (WS2812)'));
+    await tester.tap(find.text('Single GPIO LED (GPIO 15)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Single Monochrome GPIO LED').last);
+    await tester.tap(find.text('Disabled').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Disabled').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Single GPIO LED (GPIO 15)').last);
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Save I/O & LED Config'));
     await tester.pumpAndSettle();
     expect(state.ioConfigByDevice['DEMO-SEM-001']!.statusLedMode, 'single_gpio');
+    expect(state.ioConfigByDevice['DEMO-SEM-001']!.statusSingleLedGpio, 15);
 
     // Open Firmware & GitHub FOTA sheet and install update
     await tester.tap(find.text('Firmware & GitHub FOTA'));
