@@ -27,7 +27,7 @@
 #include <time.h>
 
 static const char *TAG = "SEM_MAIN";
-#define SEM_FIRMWARE_VERSION "1.3.4"
+#define SEM_FIRMWARE_VERSION "1.3.5"
 
 // ESP32-S3 Internal 12-bit ADC1 Pins (GPIO 4 = ZMPT101B, GPIO 5 = SCT-013-000, GPIO 15 = Status LED)
 #define PIN_ADC_MOSI -1
@@ -38,7 +38,8 @@ static const char *TAG = "SEM_MAIN";
 #define PIN_ADC_RESET -1
 #define PIN_PROV_BTN 0
 
-// Sensor sampling & filtering matching calibrated Blynk reference
+// Sensor sampling & filtering matching calibrated standalone ESP32-S3 reference
+#define SAMPLE_INTERVAL_US 2000000LL
 #define EMON_SAMPLES 1480
 #define CURR_FILTER_SIZE 5
 #define CURR_ZERO_THRESHOLD_A 0.15f
@@ -189,6 +190,7 @@ static void measurement_task(void *arg) {
   uint32_t seq = 0;
   int64_t last_publish_us = esp_timer_get_time();
   int64_t last_energy_us = last_publish_us;
+  int64_t next_sample_us = last_publish_us;
 
   float i_med_ring[CURR_FILTER_SIZE] = {0};
   int i_med_idx = 0;
@@ -212,6 +214,13 @@ static void measurement_task(void *arg) {
       continue;
     }
 
+    int64_t loop_now_us = esp_timer_get_time();
+    if (loop_now_us < next_sample_us) {
+      sem_watchdog_feed();
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+
     calibration_load(&cal);
     zmpt101b_set_sensitivity(&zmpt_dev,
                              scaling.zmpt101b_v_per_adc_volt * cal.voltage_cal_factor);
@@ -227,7 +236,7 @@ static void measurement_task(void *arg) {
       measured_v = 0.0f;
     }
 
-    // Current measurement: EmonLib::calcIrms(1480) on GPIO 5
+    // Current measurement: EmonLib::calcIrms(1480) on GPIO 5 (ADC_COUNTS=1024, ICAL=23.202)
     sem_watchdog_feed();
     double raw_irms = emon_calc_irms(&emon_dev, EMON_SAMPLES);
     sem_watchdog_feed();
@@ -262,6 +271,11 @@ static void measurement_task(void *arg) {
       }
     }
 
+    int64_t now_us = esp_timer_get_time();
+    next_sample_us = ((now_us - next_sample_us) > 5000000LL)
+                         ? (now_us + SAMPLE_INTERVAL_US)
+                         : (next_sample_us + SAMPLE_INTERVAL_US);
+
     power_metrics_t m = {0};
     m.voltage_rms = measured_v;
     m.current_rms = filtered_current;
@@ -271,7 +285,6 @@ static void measurement_task(void *arg) {
     m.power_factor = (m.voltage_rms >= ZMPT101B_V_ZERO_BELOW && m.current_rms > 0.0f) ? 1.0f : 0.0f;
     m.valid = sensors_check_plausible(m.voltage_rms, m.current_rms);
 
-    int64_t now_us = esp_timer_get_time();
     double dt_sec = (double)(now_us - last_energy_us) / 1000000.0;
     last_energy_us = now_us;
 
@@ -281,6 +294,9 @@ static void measurement_task(void *arg) {
       // Blink external consumption LED proportionally to electrical energy
       // usage
       led_ind_on_power_sample(m.active_power_w, dt_sec);
+      ESP_LOGI(TAG, "%.1f V | %.3f A | %.1f W | rawI=%.3fA (sens=%.1f, ICAL=%.3f)",
+               m.voltage_rms, m.current_rms, m.active_power_w, raw_irms,
+               zmpt_dev.sensitivity, emon_dev.ical);
     } else {
       ESP_LOGW(TAG, "Implausible reading discarded: V=%.2fV (adc_v_rms=%.1f) I=%.3fA",
                m.voltage_rms, adc_v_rms_counts, m.current_rms);
@@ -329,7 +345,7 @@ static void measurement_task(void *arg) {
       }
     }
     sem_watchdog_feed();
-    vTaskDelay(pdMS_TO_TICKS(1000));
+    vTaskDelay(pdMS_TO_TICKS(50));
   }
 }
 
